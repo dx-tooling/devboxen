@@ -18,10 +18,13 @@
 
   vars:
     host_files: "{{ playbook_dir }}/../host"
-    sysbox_version: "0.7.1"
+    # 0.7.2 or later is required: 0.7.1 closes a box's seccomp listener on a transient POLLERR
+    # (nestybox/sysbox#1046), after which mount/umount2 in the box's dockerd fail with ENOSYS.
+    # A new Sysbox only reaches boxes after the sysbox services and the box are restarted.
+    sysbox_version: "0.7.2"
     sysbox_deb: "sysbox-ce_{{ sysbox_version }}.linux_amd64.deb"
-    # Published in the release notes of https://github.com/nestybox/sysbox/releases/tag/v0.7.1
-    sysbox_sha256: "9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5"
+    # Published in the release notes of https://github.com/nestybox/sysbox/releases/tag/v0.7.2
+    sysbox_sha256: "50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9"
 
   handlers:
     - name: load bwrap AppArmor profile
