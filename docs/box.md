@@ -115,6 +115,34 @@ narrow as the work allows, e.g. Contents, Pull requests, Issues, Workflows: read
 then add it to the encrypted token file (`devboxen github edit`) and `devboxen github push`.
 Commits need an identity in the box: `git config --global user.name/user.email`.
 
+**A box's identity: a box that works as one person or agent.** By default a box works as
+whoever owns the shared GitHub tokens, and commits under whatever `git config` says. A box
+that stands for one GitHub account (an agent with an account of its own, a colleague's box)
+gets an identity instead: its own GitHub tokens, git name and address, and environment
+variables. The lines come on stdin, so they can be piped from wherever they are kept:
+
+```bash
+sops decrypt team/brian.identity | devboxen identity set brian@vs5
+devboxen identity status brian@vs5        # what it holds, without secret values
+devboxen identity clear brian@vs5
+```
+
+```
+# one key and value per line
+github luminor-project=github_pat_…        # as `github push`'s lines, the first the default
+git-name Brian
+git-email brian@example.com
+env TEAM_MEMBER=brian                      # letters, digits and . _ : / @ + - in values
+```
+
+`devbox-admin identity <box> set` keeps it in `/var/lib/devbox/identity/<box>/` (owned by
+UID 1000, mode 0400), mounted read-only at `/run/devbox-identity`, so a new identity needs no
+restart. A box with GitHub tokens of its own uses only those: git and gh never fall back to
+the shared ones. git includes its `gitconfig` (from `/etc/gitconfig`); login shells
+(`/etc/profile.d/devbox-identity.sh`) and `claude` (its wrapper) read its `env`. A VM box
+gets a copy in its VM, as with the shared tokens. Destroying the box removes its identity. The
+setting is per box; the shared tokens and the Claude Code login stay per host.
+
 **Claude Code login, once for all boxes:** `devboxen login` runs `claude setup-token`
 (on your laptop if Claude Code is installed there, else in a box), which prints a long-lived
 token after you log in in the browser; paste it and it is stored root-only on the host

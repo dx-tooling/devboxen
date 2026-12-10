@@ -11,6 +11,7 @@
 #   devbox-admin destroy NAME --confirm NAME    # deletes the box AND its data
 #   devbox-admin token set < token | token status | token clear
 #   devbox-admin github set < owner=token lines | github status | github clear
+#   devbox-admin identity NAME set < lines | identity NAME status | identity NAME clear
 #   devbox-admin image                          # pull or build the box image only
 #
 # Two kinds of box (docs/vm.md):
@@ -38,6 +39,7 @@ STATE=/var/lib/devbox
 DEV_UID=1000
 TOKEN_FILE="$STATE/shared/claude-oauth-token"
 GITHUB_FILE="$STATE/shared/github-tokens"
+IDENTITY="$STATE/identity" # one directory per box, mounted read-only at /run/devbox-identity
 DEFAULT_MEM=8g
 DEFAULT_CPUS=6
 DEFAULT_DISK=100g
@@ -78,7 +80,7 @@ compose() { # compose NAME args…
 
 ensure_dirs() {
   install -d -m 0755 "$STATE" "$STATE/boxes" "$STATE/shared" \
-    "$STATE/web" "$STATE/web/boxes" "$STATE/web/hosts"
+    "$STATE/web" "$STATE/web/boxes" "$STATE/web/hosts" "$IDENTITY"
 }
 
 # The host directory a box mounts, owned by UID 1000 (`dev` inside): its devbox-web sockets
@@ -87,6 +89,7 @@ ensure_dirs() {
 ensure_box_dirs() {
   ensure_dirs
   install -d -m 0755 -o "$DEV_UID" -g "$DEV_UID" "$STATE/web/boxes/$1"
+  install -d -m 0500 -o "$DEV_UID" -g "$DEV_UID" "$IDENTITY/$1"
 }
 
 # A published image (a registry path) is pulled; a local one is built from box/.
@@ -136,6 +139,11 @@ push_shared() {
     in_vm "$name" devbox-admin github set <"$GITHUB_FILE" >/dev/null
   else
     in_vm "$name" devbox-admin github clear </dev/null >/dev/null
+  fi
+  if [ -s "$IDENTITY/$name.source" ]; then
+    in_vm "$name" devbox-admin identity "$name" set <"$IDENTITY/$name.source" >/dev/null
+  else
+    in_vm "$name" devbox-admin identity "$name" clear </dev/null >/dev/null
   fi
 }
 
@@ -337,8 +345,8 @@ cmd_destroy() {
     say "destroying devbox $name and its volumes"
     compose "$name" down --volumes --remove-orphans
   fi
-  rm -f "$(env_file "$name")"
-  rm -rf "${STATE:?}/web/boxes/$name"
+  rm -f "$(env_file "$name")" "$IDENTITY/$name.source"
+  rm -rf "${STATE:?}/web/boxes/$name" "${IDENTITY:?}/$name"
   say "devbox $name is gone"
 }
 
@@ -409,6 +417,105 @@ cmd_github() {
   esac
 }
 
+# A box's identity (docs/box.md, "A box's identity"): who the box works as, when a box stands
+# for one person or agent rather than sharing the host's. Lines on stdin, # comments allowed:
+#
+#   github OWNER=TOKEN    its GitHub tokens, as `github set` (the first the default); with
+#                         any, git and gh in the box use these and none of the shared ones
+#   git-name NAME         git's user.name in the box
+#   git-email ADDRESS     git's user.email in the box
+#   env KEY=VALUE         an environment variable for login shells and `claude` (values of
+#                         letters, digits and . _ : / @ + - only)
+#
+# Kept in $IDENTITY/NAME/ (files github-tokens, gitconfig, env; owned by UID 1000, 0400),
+# mounted read-only into the box, so a new identity needs no restart; the lines as given are
+# kept root-only as $IDENTITY/NAME.source, for a VM box's copy.
+cmd_identity() {
+  local name="${1:-}" sub="${2:-}"
+  need_box "$name"
+  local dir="$IDENTITY/$name"
+  case "$sub" in
+    set)
+      ensure_box_dirs "$name"
+      local line n=0 tokens="" gname="" gemail="" env="" source="" key value
+      local name_re='^[^"\\]{1,100}$' email_re='^[^[:space:]"\\<>]+@[^[:space:]"\\<>]+$'
+      while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+        key="${line%% *}"; value="${line#* }"
+        [ "$key" != "$line" ] || die "line $n: expected a key and a value (nothing stored)"
+        case "$key" in
+          github)
+            [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}=(github_pat_|ghp_)[A-Za-z0-9_]{20,}$ ]] ||
+              die "line $n: expected github owner=github_pat_… (nothing stored)"
+            tokens+="$value"$'\n' ;;
+          git-name)
+            [[ "$value" =~ $name_re ]] || die "line $n: a git name of 1 to 100 characters, without \" or \\ (nothing stored)"
+            gname="$value" ;;
+          git-email)
+            [[ "$value" =~ $email_re ]] || die "line $n: expected git-email user@domain (nothing stored)"
+            gemail="$value" ;;
+          env)
+            [[ "$value" =~ ^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9._:/@+-]*$ ]] ||
+              die "line $n: expected env KEY=VALUE, the value of letters, digits and . _ : / @ + - (nothing stored)"
+            env+="export $value"$'\n' ;;
+          *) die "line $n: unknown key $key (github, git-name, git-email, env; nothing stored)" ;;
+        esac
+        source+="$line"$'\n'
+      done
+      [ -n "$source" ] || die "no identity on stdin (nothing stored; devbox-admin identity $name clear removes one)"
+      local f
+      write_identity_file() { # FILE CONTENT
+        (umask 077 && printf '%s' "$2" >"$dir/$1.new")
+        chown "$DEV_UID:$DEV_UID" "$dir/$1.new"
+        chmod 0400 "$dir/$1.new"
+        mv -f "$dir/$1.new" "$dir/$1"
+      }
+      for f in github-tokens gitconfig env; do rm -f "$dir/$f"; done
+      [ -z "$tokens" ] || write_identity_file github-tokens "$tokens"
+      if [ -n "$gname$gemail" ]; then
+        write_identity_file gitconfig "[user]
+${gname:+	name = \"$gname\"
+}${gemail:+	email = $gemail
+}"
+      fi
+      [ -z "$env" ] || write_identity_file env "$env"
+      (umask 077 && printf '%s' "$source" >"$IDENTITY/$name.source.new")
+      mv -f "$IDENTITY/$name.source.new" "$IDENTITY/$name.source"
+      say "identity of devbox $name stored: $(identity_summary "$name")"
+      if is_vm "$name" && [ "$("$VM" state "$name")" = running ]; then
+        in_vm "$name" devbox-admin identity "$name" set <"$IDENTITY/$name.source" >/dev/null ||
+          warn "the identity did not reach devbox $name's VM; it follows at its next start"
+      fi
+      ;;
+    status)
+      if [ -s "$IDENTITY/$name.source" ]; then
+        echo "$(identity_summary "$name") (since $(date -r "$IDENTITY/$name.source" '+%Y-%m-%d %H:%M'))"
+      else
+        echo "none (the box uses the host's shared GitHub tokens)"
+      fi
+      ;;
+    clear)
+      rm -f "$dir/github-tokens" "$dir/gitconfig" "$dir/env" "$IDENTITY/$name.source"
+      say "identity of devbox $name removed"
+      if is_vm "$name" && [ "$("$VM" state "$name")" = running ]; then
+        in_vm "$name" devbox-admin identity "$name" clear </dev/null >/dev/null || true
+      fi
+      ;;
+    *) die "usage: devbox-admin identity NAME set|status|clear" ;;
+  esac
+}
+
+identity_summary() { # NAME: what its identity holds, no secret values
+  local dir="$IDENTITY/$1" parts=()
+  [ -s "$dir/github-tokens" ] && parts+=("GitHub tokens for $(cut -d= -f1 "$dir/github-tokens" | paste -sd, -)")
+  [ -s "$dir/gitconfig" ] && parts+=("git as $(sed -n 's/^\tname = "\(.*\)"$/\1/p; s/^\temail = \(.*\)$/<\1>/p' "$dir/gitconfig" | paste -sd' ' -)")
+  [ -s "$dir/env" ] && parts+=("environment $(sed -n 's/^export \([^=]*\)=.*/\1/p' "$dir/env" | paste -sd, -)")
+  local IFS=';'
+  echo "${parts[*]:-empty}" | sed 's/;/; /g'
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   create) cmd_create "$@" ;;
@@ -419,6 +526,7 @@ case "$cmd" in
   destroy) cmd_destroy "$@" ;;
   token) cmd_token "$@" ;;
   github) cmd_github "$@" ;;
+  identity) cmd_identity "$@" ;;
   image) cmd_image ;;
-  *) sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

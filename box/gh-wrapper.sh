@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # `gh` in a devbox: the GitHub CLI, logged in with the token of the owner it works on, from
-# the tokens all boxes share (/run/devbox-shared/github-tokens, lines owner=token, the first
-# the default; set with `devboxen github push`). Fine-grained tokens are made
+# the box's own identity if it has tokens (/run/devbox-identity/github-tokens; `devboxen
+# identity set`), else from the tokens all boxes share (/run/devbox-shared/github-tokens; set
+# with `devboxen github push`); lines owner=token, the first the default. Fine-grained tokens are made
 # per owner, so one login cannot serve every repository. The owner, first found wins:
 #
 #   1. -R/--repo OWNER/REPO, or GH_REPO
@@ -18,6 +19,7 @@ set -uo pipefail
 
 REAL=/usr/bin/gh
 TOKENS=/run/devbox-shared/github-tokens
+[ -s /run/devbox-identity/github-tokens ] && TOKENS=/run/devbox-identity/github-tokens
 
 if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] || [ ! -r "$TOKENS" ]; then
   exec "$REAL" "$@"

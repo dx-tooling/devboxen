@@ -51,6 +51,9 @@ services:
       # another host directory with only some of these files (e.g. only the Claude token for a
       # workshop box that must not hold GitHub tokens); it is then kept up to date by hand.
       - ${DEVBOX_SHARED_DIR:-/var/lib/devbox/shared}:/run/devbox-shared:ro
+      # This box's own identity, read-only (devbox-admin identity): its GitHub tokens, git name
+      # and address, environment; empty unless set. devbox-admin creates the directory.
+      - /var/lib/devbox/identity/${DEVBOX_NAME}:/run/devbox-identity:ro
       # The box in the browser (devbox-web): code-server, ttyd and the session API put their
       # sockets here; the host's devbox-web reaches them, nothing else. devbox-admin creates
       # the directory (owned by UID 1000) before the box starts.

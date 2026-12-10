@@ -38,6 +38,8 @@ Logins and tokens:
   devboxen login [host]                   one Claude Code login for all boxes of a host
   devboxen github push [host]             send the GitHub tokens to the hosts (default: all running)
   devboxen github edit                    edit the encrypted GitHub tokens
+  devboxen identity set box[@host] < file a box's own identity: GitHub tokens, git name, environment
+  devboxen identity status|clear box[@host]
   devboxen web passwd [user]              set the browser UI's password (then: devboxen deploy)
 
 Hosts:
@@ -121,6 +123,8 @@ func run(args []string) error {
 		return a.cmdLogin(args)
 	case "github":
 		return a.cmdGitHub(args)
+	case "identity":
+		return a.cmdIdentity(args)
 	case "web":
 		return a.cmdWeb(args)
 	case "host":

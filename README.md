@@ -38,7 +38,9 @@ organization. Use [Coder](https://github.com/coder/coder) for that.
 - **Browser access.** VS Code, the terminal sessions and a Chrome that runs inside the box,
   so your app's `localhost` address works. Usable on a phone.
 - **GitHub without SSH keys.** git and gh use fine-grained tokens, one per account or
-  organization. No key and no SSH agent ever enters a box.
+  organization. No key and no SSH agent ever enters a box. A box can also have an identity
+  of its own (its GitHub account's tokens, git name, environment), for an agent or a person
+  it stands for.
 - **On-demand cloud server.** An optional OpenTofu module for an AWS EC2 instance that you
   start when you need it and that stops itself every night.
 
