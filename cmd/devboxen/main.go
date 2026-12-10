@@ -40,6 +40,7 @@ Logins and tokens:
   devboxen github edit                    edit the encrypted GitHub tokens
   devboxen identity set box[@host] < file a box's own identity: GitHub tokens, git name, environment
   devboxen identity status|clear box[@host]
+  devboxen exec box[@host] [--] cmd…  one command in a box as dev: no terminal, no tmux; for scripts
   devboxen web passwd [user]              set the browser UI's password (then: devboxen deploy)
 
 Hosts:
@@ -125,6 +126,8 @@ func run(args []string) error {
 		return a.cmdGitHub(args)
 	case "identity":
 		return a.cmdIdentity(args)
+	case "exec":
+		return a.cmdExec(args)
 	case "web":
 		return a.cmdWeb(args)
 	case "host":

@@ -247,6 +247,17 @@ Links are followed, so what arrives is the content. Existing destination names r
 confirmation (on the command line: `--force`); files may be overwritten and folders merged.
 Sources with the same destination name must be copied separately.
 
+### Scripts
+
+`devboxen exec box[@host] [--] command [arg…]` runs one command in a box as `dev`, for scripts
+on your computer that work in a box: no terminal and no tmux session; stdin and stdout are passed
+through, and the command's exit status becomes `devboxen`'s. The command runs directly, not in a
+login shell. Wrap it in `bash -lc '…'` for one, which also brings the box's identity into its
+environment (`/etc/profile.d`). A script can start something that keeps running, which someone
+attaches to later with `devboxen shell box@host NAME`, by making the tmux session itself:
+
+    devboxen exec brian@vs5 -- bash -lc 'tmux new-session -d -s work "make watch"'
+
 ## In the browser
 
 Every box can also be used from a browser, anywhere (password-protected): the boxes of all
