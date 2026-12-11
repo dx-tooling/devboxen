@@ -44,7 +44,8 @@ everything else. The boxes themselves: [box.md](box.md).
   the box's, so a dev server or an app's `https://localhost:<port>` (mkcert, made in the box)
   opens as on a laptop. Copy and paste go between it and your computer (Cmd-C/Cmd-V on a
   Mac, sent as Ctrl-C/Ctrl-V; Cmd-T/Cmd-W stay with your browser: use Ctrl-T/Ctrl-W). It is a
-  picture stream (VNC through noVNC): fine for an app, not for video.
+  picture stream (VNC through noVNC): fine for an app, not for video. A box can do without it
+  (`devboxen browser box@host off`, [box.md](box.md)): the tab then says so.
 - **Claude's screen** (tab): the box's screen `:99`, where Claude's browser (Playwright MCP)
   and headed tests run, scaled to fit; "watching" by default, "controlling" passes mouse and
   keyboard (e.g. to log in somewhere for Claude).
@@ -70,7 +71,7 @@ browser ──https──> Caddy (TLS "auto") or your reverse proxy ("proxy")
 
 | Piece | Where | What |
 |---|---|---|
-| code-server, ttyd, session API, screens | in each box, as `dev` ([`entrypoint.sh`](../box/entrypoint.sh)) | VS Code on `code.sock`, the terminal on `term.sock` (runs [`devbox-web-attach`](../box/web-attach.sh) `<session>`: tmux attach or create), the tmux session list on `api.sock` ([`web-api.js`](../box/web-api.js)), the box's Chrome on `screen.sock` and Claude's screen on `watch.sock` (noVNC's files and a WebSocket to the Xvnc display, [`web-vnc.js`](../box/web-vnc.js)). The box's `/run/devbox-web` is the host directory `/var/lib/devbox/web/boxes/<box>` (devbox-admin creates it). No network port, no password: only the host can reach the sockets. |
+| code-server, ttyd, session API, screens | in each box, as `dev` ([`entrypoint.sh`](../box/entrypoint.sh), [`web-services.sh`](../box/web-services.sh)) | VS Code on `code.sock`, the terminal on `term.sock` (runs [`devbox-web-attach`](../box/web-attach.sh) `<session>`: tmux attach or create), the tmux session list on `api.sock` ([`web-api.js`](../box/web-api.js)), the box's Chrome on `screen.sock` and Claude's screen on `watch.sock` (noVNC's files and a WebSocket to the Xvnc display, [`web-vnc.js`](../box/web-vnc.js)). The box's `/run/devbox-web` is the host directory `/var/lib/devbox/web/boxes/<box>` (devbox-admin creates it). No network port, no password: only the host can reach the sockets. |
 | front | the host in `devboxen_front`; [`web/compose.yaml`](../web/compose.yaml), profile `front` (+ `auto`: Caddy) | the UI ([`ui/`](../cmd/devboxen-web/ui/)), `/api/hosts`, and the proxy `/h/<host>/b/<box>/{code,term,screen,watch}/…` |
 | backend | every other host, profile `backend` | the same for its own boxes, on `127.0.0.1:7700` (host network), no password. On a host without Docker (`containers = false`, [vm.md](vm.md)), the same program as the systemd service [`devboxen-web.service`](../web/devboxen-web.service), built by the deploy on your computer (needs Go) |
 | tunnel | front: `devbox-web-tunnel@<host>.service`; the other host: the user `devbox-web` | [`ansible/web.yml`](../ansible/web.yml) |

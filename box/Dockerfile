@@ -144,13 +144,16 @@ COPY profile-devbox-identity.sh /etc/profile.d/devbox-identity.sh
 RUN chmod 0644 /etc/profile.d/devbox-identity.sh \
     && git config --system include.path /run/devbox-identity/gitconfig
 COPY tmux.conf /etc/tmux.conf
-# devbox-web's pieces in the box: the terminal's attach command, the session API and the
-# screens' bridge (noVNC's files and the VNC displays, on Unix sockets).
+# devbox-web's pieces in the box: the terminal's attach command, the session API, the
+# screens' bridge (noVNC's files and the VNC displays, on Unix sockets) and the services'
+# start (sourced by the entrypoint).
 COPY web-attach.sh /usr/local/bin/devbox-web-attach
 COPY web-api.js /usr/local/lib/devbox/web-api.js
 COPY web-vnc.js /usr/local/lib/devbox/web-vnc.js
+COPY web-services.sh /usr/local/lib/devbox/web-services.sh
 RUN chmod 0755 /usr/local/bin/devbox-web-attach \
-    && chmod 0644 /usr/local/lib/devbox/web-api.js /usr/local/lib/devbox/web-vnc.js
+    && chmod 0644 /usr/local/lib/devbox/web-api.js /usr/local/lib/devbox/web-vnc.js \
+        /usr/local/lib/devbox/web-services.sh
 COPY --from=host firewall/host-firewall.nft /etc/devbox-firewall.nft
 COPY entrypoint.sh /usr/local/sbin/devbox-entrypoint
 RUN chmod 0755 /usr/local/sbin/devbox-entrypoint

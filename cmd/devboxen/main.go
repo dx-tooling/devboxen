@@ -29,7 +29,8 @@ Boxes:
   devboxen pull [box[@host]:]path [dir]   download a file or folder from a box (default: ~/Downloads)
   devboxen push path... [--to [box[@host]:]dir]
                                           upload files or folders to a box (default: /home/dev)
-  devboxen create box[@host] [--mem 8g] [--cpus 6]
+  devboxen create box[@host] [--mem 8g] [--cpus 6] [--browser off]
+  devboxen browser box[@host] [on|off]    the box's own browser in the browser UI (from its next rebuild)
   devboxen start box[@host]               start a stopped box
   devboxen stop box[@host]                stop a box (frees its memory; its data stays)
   devboxen destroy box[@host]             delete a box and all its data (asks first)
@@ -124,6 +125,8 @@ func run(args []string) error {
 		return a.cmdLogin(args)
 	case "github":
 		return a.cmdGitHub(args)
+	case "browser":
+		return a.cmdBrowser(args)
 	case "identity":
 		return a.cmdIdentity(args)
 	case "exec":

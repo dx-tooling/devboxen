@@ -3,7 +3,7 @@
 #
 # One compose project per box: `devbox-<name>`, driven by the host's `devbox-admin`
 # (host/bin/devbox-admin) with the box's env file /var/lib/devbox/boxes/<name>.env
-# (DEVBOX_NAME, DEVBOX_MEM, DEVBOX_CPUS). Boxes share the image ($DEVBOXEN_BOX_IMAGE: a
+# (DEVBOX_NAME, DEVBOX_MEM, DEVBOX_CPUS, DEVBOX_BROWSER). Boxes share the image ($DEVBOXEN_BOX_IMAGE: a
 # published one, or devboxen-box:local built on the host), the Claude Code login token and
 # the GitHub tokens, nothing else: each has its own volumes and network.
 #
@@ -24,6 +24,10 @@ services:
     hostname: ${DEVBOX_NAME}
     labels:
       devbox.name: ${DEVBOX_NAME}
+    environment:
+      # off: no browser of its own in devboxen-web (Chrome on :98; web-services.sh), set with
+      # devbox-admin browser NAME off. Claude's screen :99 stays.
+      DEVBOX_BROWSER: ${DEVBOX_BROWSER:-on}
     runtime: sysbox-runc
     init: true
     restart: unless-stopped

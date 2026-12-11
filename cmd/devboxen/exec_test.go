@@ -33,3 +33,35 @@ func TestExecRemote(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+func TestCreateAdminArgs(t *testing.T) {
+	got := createAdminArgs("brian", map[string]string{"mem": "8g", "browser": "off"})
+	want := []string{"create", "brian", "--mem", "8g", "--browser", "off"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := createAdminArgs("main", map[string]string{}); !reflect.DeepEqual(got, []string{"create", "main"}) {
+		t.Errorf("without options: got %q", got)
+	}
+}
+
+func TestBrowserArgs(t *testing.T) {
+	for _, c := range []struct {
+		in     []string
+		target string
+		rest   []string
+		ok     bool
+	}{
+		{[]string{"brian@vs5"}, "brian@vs5", nil, true},
+		{[]string{"brian@vs5", "off"}, "brian@vs5", []string{"off"}, true},
+		{[]string{"brian", "on"}, "brian", []string{"on"}, true},
+		{[]string{"brian", "maybe"}, "", nil, false},
+		{[]string{}, "", nil, false},
+		{[]string{"a", "off", "b"}, "", nil, false},
+	} {
+		target, rest, err := browserArgs(c.in)
+		if (err == nil) != c.ok || target != c.target || !reflect.DeepEqual(rest, c.rest) {
+			t.Errorf("%q: %q %q %v", c.in, target, rest, err)
+		}
+	}
+}

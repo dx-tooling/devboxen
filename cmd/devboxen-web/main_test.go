@@ -325,3 +325,27 @@ func TestConfigRefusesNoPasswordOffLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A box whose settings switch its browser off (DEVBOX_BROWSER=off) says so, for the page to
+// show why there is no browser view; a box without the setting says nothing.
+func TestHostsSayWhichBoxHasItsBrowserOff(t *testing.T) {
+	ts, web := testServer(t, "alpha")
+	os.WriteFile(filepath.Join(web, "settings", "agent.env"), []byte("DEVBOX_NAME=agent\nDEVBOX_MEM=8g\nDEVBOX_BROWSER=off\n"), 0o644)
+	os.WriteFile(filepath.Join(web, "settings", "main.env"), []byte("DEVBOX_NAME=main\nDEVBOX_MEM=8g\n"), 0o644)
+	_, body := get(t, ts.URL+"/api/hosts")
+	var out struct {
+		Hosts []struct {
+			Boxes []map[string]any `json:"boxes"`
+		} `json:"hosts"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	b := out.Hosts[0].Boxes
+	if len(b) != 2 || b[0]["name"] != "agent" || b[0]["browser"] != "off" {
+		t.Fatalf("the box without its browser: got %v", b)
+	}
+	if _, set := b[1]["browser"]; b[1]["name"] != "main" || set {
+		t.Fatalf("a box without the setting: got %v", b[1])
+	}
+}

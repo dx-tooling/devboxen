@@ -189,6 +189,7 @@ devbox [-b BOX] [-s SESSION] [command]       # e.g. devbox -b client2 -s work, d
 devbox-admin create NAME [--vm | --container] [--mem 8g] [--cpus 6] [--disk 100g]
 devbox-admin list | stop NAME | start NAME | rebuild [NAME…]
 devbox-admin destroy NAME --confirm NAME
+devbox-admin browser NAME [on | off]
 devbox-admin token set < token | token status | token clear
 devbox-admin github set < owner=token lines | github status | github clear
 ```
@@ -199,7 +200,8 @@ from the host are owned by UID 1000 (`dev` inside, through Sysbox's ID-mapped mo
 host, UID 1000 is the shell-less `sysbox` account the Sysbox installer added).
 
 `devbox-admin` keeps each box's settings in `/var/lib/devbox/boxes/<name>.env`
-(`DEVBOX_NAME`, `DEVBOX_MEM`, `DEVBOX_CPUS`; for a VM box also `DEVBOX_KIND=vm`,
+(`DEVBOX_NAME`, `DEVBOX_MEM`, `DEVBOX_CPUS`, `DEVBOX_BROWSER=off` for a box without its own
+browser; for a VM box also `DEVBOX_KIND=vm`,
 `DEVBOX_DISK`, `DEVBOX_VM_CID`) and runs [`box/docker-compose.yaml`](../box/docker-compose.yaml)
 from the install in `/opt/devboxen` with it. The image is `DEVBOXEN_BOX_IMAGE` from
 `/etc/devboxen/host.env` (a published one, pulled), or `devboxen-box:local`, built on the
@@ -307,7 +309,16 @@ again. Its screen takes the size of the pane. Keys: it is a Linux Chrome (Ctrl-�
 the page sends Cmd-C, Cmd-V, Cmd-A, Cmd-F, Cmd-L… as Ctrl-…, but Cmd-T, Cmd-W, Cmd-N stay
 with your laptop's browser: use Ctrl-T, Ctrl-W. Copy (Ctrl-C/Cmd-C) lands in your computer's
 clipboard; Cmd-V/Ctrl-V pastes yours. It is a picture stream (VNC): fine for an app's UI,
-not for video. Chrome costs a few hundred MB of the box's memory.
+not for video. Chrome costs a few hundred MB to about 1 GB of the box's memory.
+
+**A box without that browser**: a box whose agent drives its own browser (Claude's screen
+`:99`) does not need it. `devboxen browser box@host off` (on the host: `devbox-admin browser
+NAME off`; at creation: `--browser off`) keeps `DEVBOX_BROWSER=off` in the box's settings,
+and the box gets it when it is created again, as with memory and CPUs: `devboxen deploy
+--rebuild-boxes` or `devbox-admin rebuild NAME` (its tmux sessions end). It then runs no
+Chrome, no screen `:98` and no `screen.sock` ([`web-services.sh`](../box/web-services.sh));
+Claude's screen stays, and the tab "Browser" says that it is switched off. `on` (or no
+setting) is the browser as before.
 
 How: Xvnc listens on Unix sockets only (`/run/devbox-vnc/{98,99}.sock`, dev only; no TCP
 port), matchbox keeps `:98`'s windows full-screen, and [`web-vnc.js`](../box/web-vnc.js) serves
@@ -454,8 +465,9 @@ collide with the host's `172.16.0.0/12` Docker networks.
 | `claude-wrapper.sh` | `claude` in a box: logs in with the shared token, then runs Claude Code |
 | `web-attach.sh`, `web-api.js` | devboxen-web in the box: the browser terminal's tmux attach, the session list |
 | `web-vnc.js` | devboxen-web in the box: noVNC's files and the WebSocket to a screen (`:98`, `:99`), on a Unix socket |
+| `web-services.sh` | devboxen-web in the box: starts code-server, ttyd, the session API, Claude's screen's bridge and (unless `DEVBOX_BROWSER=off`) the box's Chrome on `:98` with its bridge; sourced by the entrypoint |
 | `tmux.conf` | tmux for the persistent sessions (Esc without delay, mouse, OSC 52 clipboard) |
-| `entrypoint.sh` | MPTCP off + firewall in the devbox's namespace, the screens `:99` and `:98` (Xvnc), code-server + ttyd + session API + the box's Chrome and the screens' bridges (devboxen-web), the one-time Playwright MCP registration, the start hooks (in the background), then `exec dockerd` |
+| `entrypoint.sh` | MPTCP off + firewall in the devbox's namespace, the screen `:99` (Xvnc), devboxen-web's services (`web-services.sh`), the one-time Playwright MCP registration, the start hooks (in the background), then `exec dockerd` |
 | `daemon.json` | the inner Docker: address pools, log cap, build-cache GC |
 | `compose-overlay.sh` | `docker compose` in a box: adds a project's `.devbox/compose.yaml` (the `.devbox` contract) |
 | `tests/compose-overlay.test.sh` | its tests, run inside a box |

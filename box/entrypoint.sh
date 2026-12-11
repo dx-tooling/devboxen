@@ -45,40 +45,13 @@ xvnc() { # DISPLAY_NUMBER GEOMETRY [Xvnc options…]
 }
 xvnc 99 1920x1080 -AcceptSetDesktopSize=0
 
-# The box in the browser (devboxen-web, docs/web.md), each as dev on a Unix socket
-# in /run/devbox-web, the host directory that only the host's devbox-web reads. No passwords
-# here: nothing else can reach the sockets. A box created without that mount gets none.
-#   code    VS Code (code-server)
-#   term    the terminal (ttyd, running devbox-web-attach: the box's tmux sessions)
-#   api     the session API
-#   screen  the browser: Google Chrome on :98 (its own profile in ~/.config/devbox-browser;
-#           closed, it starts again), shown through noVNC (web-vnc.js)
-#   watch   :99, Claude's screen, the same way
+# The box in the browser (devboxen-web, docs/web.md): its services on Unix sockets in
+# /run/devbox-web, the host directory that only the host's devbox-web reads
+# (web-services.sh). A box created without that mount gets none.
 web=/run/devbox-web
 if mountpoint -q "$web"; then
-  supervise web-code "$web/code.sock" code-server --auth none \
-    --socket "$web/code.sock" --socket-mode 600 \
-    --disable-telemetry --disable-update-check --disable-getting-started-override /home/dev
-  # -W: the terminal is writable; -a: the URL names the session (?arg=NAME, checked by
-  # devbox-web-attach); -O: WebSockets only from the page's own origin.
-  supervise web-term "$web/term.sock" ttyd -i "$web/term.sock" -W -a -O \
-    -t fontSize=14 -t disableLeaveAlert=true -t disableResizeOverlay=true \
-    -t 'theme={"background":"#181818"}' \
-    devbox-web-attach
-  supervise web-api "$web/api.sock" node /usr/local/lib/devbox/web-api.js "$web/api.sock"
-
-  xvnc 98 1600x1000
-  supervise web-screen-wm "" env DISPLAY=:98 matchbox-window-manager -use_titlebar no
-  # If Xvnc cannot start, Chrome otherwise exits and restarts every 2 s, leaving a 4 MB
-  # BrowserMetrics file each time. Wait for a working X server, not just its socket.
-  supervise web-screen-chrome "" sh -c '
-    until DISPLAY=:98 xdpyinfo >/dev/null 2>&1; do sleep 2; done
-    exec env DISPLAY=:98 google-chrome \
-      --user-data-dir=/home/dev/.config/devbox-browser --no-first-run --no-default-browser-check \
-      --password-store=basic --start-maximized
-  '
-  supervise web-screen "$web/screen.sock" node /usr/local/lib/devbox/web-vnc.js "$web/screen.sock" "$vnc/98.sock"
-  supervise web-watch "$web/watch.sock" node /usr/local/lib/devbox/web-vnc.js "$web/watch.sock" "$vnc/99.sock"
+  . /usr/local/lib/devbox/web-services.sh
+  web_services "$web" "$vnc"
 else
   echo "devbox: no $web mount; no browser access (devbox-web) for this box" >&2
 fi

@@ -4,7 +4,7 @@
 # Code login token and the GitHub tokens they share. Installed to /usr/local/bin/devbox-admin by
 # ansible/host.yml; the laptop's `devboxen` CLI calls it over SSH. See docs/box.md.
 #
-#   devbox-admin create NAME [--vm | --container] [--mem 8g] [--cpus 6] [--disk 100g]
+#   devbox-admin create NAME [--vm | --container] [--mem 8g] [--cpus 6] [--disk 100g] [--browser off]
 #   devbox-admin list [--names]
 #   devbox-admin stop NAME | start NAME
 #   devbox-admin rebuild [NAME…]                # recreate the boxes with the current image (all by default)
@@ -12,6 +12,7 @@
 #   devbox-admin token set < token | token status | token clear
 #   devbox-admin github set < owner=token lines | github status | github clear
 #   devbox-admin identity NAME set < lines | identity NAME status | identity NAME clear
+#   devbox-admin browser NAME [on | off]        # the box's own browser in devboxen-web (from its next rebuild)
 #   devbox-admin image                          # pull or build the box image only
 #
 # Two kinds of box (docs/vm.md):
@@ -35,7 +36,7 @@ export DEVBOXEN_BOX_IMAGE="${DEVBOXEN_BOX_IMAGE:-devboxen-box:local}"
 HOST_VMS="${DEVBOXEN_VMS:-0}"
 HOST_CONTAINERS="${DEVBOXEN_CONTAINERS:-1}"
 VM=/usr/local/lib/devboxen/vm
-STATE=/var/lib/devbox
+STATE="${DEVBOX_STATE:-/var/lib/devbox}" # another only for the tests (host/tests)
 DEV_UID=1000
 TOKEN_FILE="$STATE/shared/claude-oauth-token"
 GITHUB_FILE="$STATE/shared/github-tokens"
@@ -63,6 +64,13 @@ all_boxes() { ls "$STATE/boxes" 2>/dev/null | sed -n 's/\.env$//p' | sort; }
 setting() { sed -n "s/^$2=//p" "$(env_file "$1")" 2>/dev/null | head -n1; } # NAME KEY
 kind() { local k; k="$(setting "$1" DEVBOX_KIND)"; echo "${k:-container}"; }
 is_vm() { [ "$(kind "$1")" = vm ]; }
+browser() { [ "$(setting "$1" DEVBOX_BROWSER)" = off ] && echo off || echo on; }
+set_browser() { # NAME on|off: DEVBOX_BROWSER=off in its settings, or no line (on, the default)
+  local f; f="$(env_file "$1")"
+  grep -v '^DEVBOX_BROWSER=' "$f" >"$f.new" || true
+  [ "$2" = on ] || echo DEVBOX_BROWSER=off >>"$f.new"
+  mv -f "$f.new" "$f"
+}
 has_docker() { command -v docker >/dev/null 2>&1; }
 
 # 8g, 6144m -> MiB
@@ -162,7 +170,7 @@ create_in_vm() {
   mem=$(($(mib "$(setting "$name" DEVBOX_MEM)") - VM_RESERVE_MIB))
   cpus="$(setting "$name" DEVBOX_CPUS)"
   in_vm "$name" "mountpoint -q /var/lib/docker/volumes || { echo 'the data disk is not mounted at /var/lib/docker/volumes' >&2; exit 1; }" \
-    "&& devbox-admin create $name --container --mem ${mem}m --cpus $cpus" </dev/null
+    "&& devbox-admin create $name --container --mem ${mem}m --cpus $cpus --browser $(browser "$name")" </dev/null
 }
 
 web_forward() { # start|stop NAME
@@ -178,7 +186,7 @@ web_forward() { # start|stop NAME
 cmd_create() {
   local name="${1:-}"; shift || true
   need_name "$name"
-  local kind="" mem="$DEFAULT_MEM" cpus="$DEFAULT_CPUS" disk="$DEFAULT_DISK"
+  local kind="" mem="$DEFAULT_MEM" cpus="$DEFAULT_CPUS" disk="$DEFAULT_DISK" browser=on
   while [ $# -gt 0 ]; do
     case "$1" in
       --vm) kind=vm; shift ;;
@@ -186,6 +194,7 @@ cmd_create() {
       --mem) mem="${2:?--mem needs a value, e.g. 8g}"; shift 2 ;;
       --cpus) cpus="${2:?--cpus needs a value, e.g. 4}"; shift 2 ;;
       --disk) disk="${2:?--disk needs a value, e.g. 100g}"; shift 2 ;;
+      --browser) browser="${2:?--browser needs on or off}"; shift 2 ;;
       *) die "unknown option: $1" ;;
     esac
   done
@@ -195,20 +204,22 @@ cmd_create() {
   fi
   [[ "$mem" =~ ^[0-9]+[mg]$ ]] || die "--mem like 4g or 6144m"
   [[ "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--cpus like 4 or 2.5"
+  [[ "$browser" =~ ^(on|off)$ ]] || die "--browser on or off"
   exists "$name" && die "the devbox $name exists already"
   case "$kind" in
-    vm) create_vm "$name" "$mem" "$cpus" "$disk" ;;
-    container) create_container "$name" "$mem" "$cpus" ;;
+    vm) create_vm "$name" "$mem" "$cpus" "$disk" "$browser" ;;
+    container) create_container "$name" "$mem" "$cpus" "$browser" ;;
   esac
 }
 
 create_container() {
-  local name="$1" mem="$2" cpus="$3"
+  local name="$1" mem="$2" cpus="$3" browser="$4"
   [ "$HOST_CONTAINERS" = 1 ] && has_docker || die "this host runs only VM boxes (create it without --container)"
   docker container inspect "devbox-$name" >/dev/null 2>&1 && die "a container devbox-$name exists already"
 
   ensure_box_dirs "$name"
   printf 'DEVBOX_NAME=%s\nDEVBOX_MEM=%s\nDEVBOX_CPUS=%s\n' "$name" "$mem" "$cpus" >"$(env_file "$name")"
+  set_browser "$name" "$browser"
   docker image inspect "$DEVBOXEN_BOX_IMAGE" >/dev/null 2>&1 || build_image
 
   say "starting devbox $name (memory $mem, CPUs $cpus)"
@@ -222,7 +233,7 @@ create_container() {
 }
 
 create_vm() {
-  local name="$1" mem="$2" cpus="$3" disk="$4" cid
+  local name="$1" mem="$2" cpus="$3" disk="$4" browser="$5" cid
   [ "$HOST_VMS" = 1 ] || die "this host has no VM boxes (they need /dev/kvm; see docs/vm.md)"
   [[ "$disk" =~ ^[0-9]+[mg]$ ]] || die "--disk like 100g"
   [ "$(mib "$mem")" -ge "$VM_MIN_MIB" ] || die "a VM box needs at least 4g of memory"
@@ -233,6 +244,7 @@ create_vm() {
   ensure_box_dirs "$name"
   printf 'DEVBOX_NAME=%s\nDEVBOX_MEM=%s\nDEVBOX_CPUS=%s\nDEVBOX_KIND=vm\nDEVBOX_DISK=%s\nDEVBOX_VM_CID=%s\n' \
     "$name" "$mem" "$cpus" "$disk" "$cid" >"$(env_file "$name")"
+  set_browser "$name" "$browser"
   local failed="devbox $name is half made; remove it with: devbox-admin destroy $name --confirm $name"
   "$VM" create "$name" "$mem" "$cpus" "$disk" "$cid" || die "$failed"
   say "waiting for its system to start"
@@ -417,6 +429,26 @@ cmd_github() {
   esac
 }
 
+# The box's own browser in devboxen-web (Chrome on :98, box/web-services.sh), about 1 GB of
+# memory: off for a box whose agent drives its own browser (Claude's screen :99 stays). Kept
+# in the box's settings; the box gets it when it is created again (rebuild, which ends its
+# tmux sessions), as with memory and CPUs. Without on/off: the setting.
+cmd_browser() {
+  need_box "${1:-}"
+  local name="$1"
+  case "${2:-}" in
+    "") browser "$name"; return ;;
+    on | off) ;;
+    *) die "usage: devbox-admin browser NAME [on | off]" ;;
+  esac
+  set_browser "$name" "$2"
+  if is_vm "$name" && [ "$("$VM" state "$name" 2>/dev/null)" = running ]; then
+    in_vm "$name" devbox-admin browser "$name" "$2" </dev/null >/dev/null ||
+      warn "the setting did not reach devbox $name's VM; its next rebuild brings it"
+  fi
+  say "devbox $name: browser $2, from its next rebuild (devbox-admin rebuild $name; its tmux sessions end)"
+}
+
 # A box's identity (docs/box.md, "A box's identity"): who the box works as, when a box stands
 # for one person or agent rather than sharing the host's. Lines on stdin, # comments allowed:
 #
@@ -527,6 +559,7 @@ case "$cmd" in
   token) cmd_token "$@" ;;
   github) cmd_github "$@" ;;
   identity) cmd_identity "$@" ;;
+  browser) cmd_browser "$@" ;;
   image) cmd_image ;;
-  *) sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

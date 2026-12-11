@@ -96,12 +96,12 @@ func (a *app) listHost(h *config.Host) error {
 }
 
 func (a *app) cmdCreate(args []string) error {
-	pos, opts, err := splitFlags(args, map[string]bool{"mem": true, "cpus": true, "disk": true, "vm": false, "container": false})
+	pos, opts, err := splitFlags(args, map[string]bool{"mem": true, "cpus": true, "disk": true, "browser": true, "vm": false, "container": false})
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("devboxen create box[@host] [--vm | --container] [--mem 8g] [--cpus 6] [--disk 100g]")
+		return errors.New("devboxen create box[@host] [--vm | --container] [--mem 8g] [--cpus 6] [--disk 100g] [--browser off]")
 	}
 	if opts["vm"] != "" && opts["container"] != "" {
 		return errors.New("--vm or --container, not both")
@@ -113,23 +113,53 @@ func (a *app) cmdCreate(args []string) error {
 	if t.box == "" {
 		return errors.New("which name? devboxen create box[@host]")
 	}
-	adminArgs := []string{"create", t.box}
+	return a.admin(t.host, createAdminArgs(t.box, opts)...)
+}
+
+// createAdminArgs is devbox-admin's create for the box with these options.
+func createAdminArgs(box string, opts map[string]string) []string {
+	adminArgs := []string{"create", box}
 	switch {
 	case opts["vm"] != "":
 		adminArgs = append(adminArgs, "--vm")
 	case opts["container"] != "":
 		adminArgs = append(adminArgs, "--container")
 	}
-	if v := opts["disk"]; v != "" {
-		adminArgs = append(adminArgs, "--disk", v)
+	for _, o := range []string{"disk", "mem", "cpus", "browser"} {
+		if v := opts[o]; v != "" {
+			adminArgs = append(adminArgs, "--"+o, v)
+		}
 	}
-	if v := opts["mem"]; v != "" {
-		adminArgs = append(adminArgs, "--mem", v)
+	return adminArgs
+}
+
+// devboxen browser box[@host] [on|off]: the box's own browser in the browser interface
+// (devbox-admin browser).
+func (a *app) cmdBrowser(args []string) error {
+	target, rest, err := browserArgs(args)
+	if err != nil {
+		return err
 	}
-	if v := opts["cpus"]; v != "" {
-		adminArgs = append(adminArgs, "--cpus", v)
+	t, err := a.parseTarget(target)
+	if err != nil {
+		return err
 	}
-	return a.admin(t.host, adminArgs...)
+	if t.box == "" {
+		return errors.New("which box? devboxen browser box[@host] [on | off]")
+	}
+	return a.admin(t.host, append([]string{"browser", t.box}, rest...)...)
+}
+
+// browserArgs splits devboxen browser's arguments: the box, and on/off if given.
+func browserArgs(args []string) (string, []string, error) {
+	use := errors.New("devboxen browser box[@host] [on | off]")
+	switch {
+	case len(args) == 1:
+		return args[0], nil, nil
+	case len(args) == 2 && (args[1] == "on" || args[1] == "off"):
+		return args[0], args[1:], nil
+	}
+	return "", nil, use
 }
 
 func (a *app) cmdStartStop(action string, args []string) error {

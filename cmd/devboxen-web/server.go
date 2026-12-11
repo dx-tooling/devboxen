@@ -183,7 +183,8 @@ type boxInfo struct {
 	Reason   string    `json:"reason,omitempty"`
 	Memory   string    `json:"memory,omitempty"`
 	CPUs     string    `json:"cpus,omitempty"`
-	Kind     string    `json:"kind,omitempty"` // "vm" for a VM box (docs/vm.md)
+	Kind     string    `json:"kind,omitempty"`    // "vm" for a VM box (docs/vm.md)
+	Browser  string    `json:"browser,omitempty"` // "off": the box has no browser (DEVBOX_BROWSER=off)
 	Sessions []session `json:"sessions"`
 }
 
@@ -264,6 +265,8 @@ func (s *server) fillBox(ctx context.Context, b *boxInfo) {
 				b.CPUs = v
 			} else if v, ok := strings.CutPrefix(line, "DEVBOX_KIND="); ok {
 				b.Kind = v
+			} else if line == "DEVBOX_BROWSER=off" {
+				b.Browser = "off"
 			}
 		}
 	}

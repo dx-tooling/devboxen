@@ -156,6 +156,7 @@ function openBox(r) {
   document.title = `${r.session} · ${r.box}@${r.host} — devboxen`;
   renderPicker();
   renderSessions();
+  applyBrowserTab();
   applyLeft();
   if (leftTab() === "code" || store.get("layout", "split") === "term") setTimeout(() => $("term").focus(), 50);
 }
@@ -202,6 +203,7 @@ async function refresh() {
   if (current) {
     renderPicker();
     renderSessions();
+    applyBrowserTab();
   } else {
     renderOverview();
   }
@@ -404,7 +406,7 @@ function vncState(text) { $("vnc-state").textContent = text || ""; }
 async function loadRFB(base) {
   // noVNC from the box being opened (any box's copy speaks the same protocol).
   if (RFBClass && RFBFrom) return RFBClass;
-  const mod = await import(`${base}/screen/core/rfb.js`);
+  const mod = await import(`${base}/core/rfb.js`);
   RFBClass = mod.default;
   RFBFrom = base;
   return RFBClass;
@@ -420,18 +422,47 @@ function disconnectScreen(svc) {
   screens[svc] = null;
 }
 
+// A box whose settings switch its browser off (DEVBOX_BROWSER=off: no Chrome on :98, to save
+// its memory) has no "screen"; the tab says why instead.
+function browserOff() {
+  const b = current && findBox(current.host, current.box);
+  return !!(b && b.browser === "off");
+}
+
+function showBrowserOff() {
+  const which = `${current.box}@${current.host}`;
+  const shown = $("screen").querySelector("[data-test-browser-off]");
+  if (shown && shown.dataset.testBrowserOff === which) return;
+  disconnectScreen("screen");
+  $("screen").replaceChildren(el("div", { class: "off", "data-test-browser-off": which },
+    el("p", { text: "This box has no browser of its own: it is switched off to save its memory." }),
+    el("p", { text: "Claude's screen is unaffected." }),
+    el("p", {}, "To switch it on: ", el("code", { text: `devboxen browser ${current.box}@${current.host} on` }), ", then rebuild the box.")));
+  vncState("");
+}
+
+function applyBrowserTab() {
+  const off = browserOff();
+  const btn = document.querySelector('.tabs [data-left="screen"]');
+  btn.classList.toggle("off", off);
+  btn.title = off ? "This box's browser is switched off (its memory is saved)" : "A Chrome in the box: localhost is the box's";
+  if (current && leftTab() === "screen") connectScreen("screen");
+}
+
 async function connectScreen(svc) {
   if (!current) return;
+  if (svc === "screen" && browserOff()) return showBrowserOff();
   const base = `/h/${encodeURIComponent(current.host)}/b/${encodeURIComponent(current.box)}`;
   const key = `${base}/${svc}`;
   if (screens[svc] && screens[svc].key === key) return;
   disconnectScreen(svc);
+  $(svc).replaceChildren();
   const s = { key, rfb: null, timer: 0, closing: false, control: false };
   screens[svc] = s;
   vncState("connecting…");
   let RFB;
   try {
-    RFB = await loadRFB(base);
+    RFB = await loadRFB(key);
   } catch (e) {
     if (screens[svc] === s) vncState("noVNC did not load (box not rebuilt yet?)");
     return;
