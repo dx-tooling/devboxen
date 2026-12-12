@@ -11,6 +11,7 @@
 #   devboxen_web_domain            the UI's domain (required for auto)
 #   devboxen_web_compose_override  a local compose file merged on top (proxy: your proxy's network, labels)
 #   devboxen_web_image             a published devboxen-web image (default: built on the host)
+#   devboxen_web_term_frame_ancestors  origins besides the UI's own that may frame a terminal (a,b)
 #   devboxen_web_htpasswd_file     a local htpasswd file (bcrypt), for the front
 #   devboxen_containers            false: a host with only VM boxes, no Docker of its own; its
 #                                  backend runs as a systemd service, built here (needs Go)
@@ -98,6 +99,7 @@
           COMPOSE_FILE=compose.yaml{{ ':compose.override.yaml' if devboxen_web_compose_override is defined else '' }}
           DEVBOXEN_WEB_DOMAIN={{ devboxen_web_domain | default('') }}
           DEVBOXEN_WEB_REMOTES={{ others | map('extract', hostvars, 'devboxen_host_name') | join(',') }}
+          DEVBOXEN_WEB_TERM_FRAME_ANCESTORS={{ devboxen_web_term_frame_ancestors | default('') }}
           {% else %}
           COMPOSE_PROFILES=backend
           {% endif %}

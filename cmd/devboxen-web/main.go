@@ -23,6 +23,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -40,6 +41,8 @@ type config struct {
 	remotes    []string // other hosts, reached through webDir/hosts/<host>.sock
 	htpasswd   string   // empty: no password (only allowed on a loopback address)
 	sessionKey string   // signs the session cookies (with the password file); empty: made at start
+	// Origins besides the interface's own that may frame a box's terminal (https://host[:port]).
+	termFrameAncestors []string
 }
 
 func env(key, def string) string {
@@ -74,6 +77,12 @@ func loadConfig() (config, error) {
 			return c, fmt.Errorf("invalid remote host %q", r)
 		}
 		c.remotes = append(c.remotes, r)
+	}
+	for _, o := range strings.Fields(strings.ReplaceAll(os.Getenv("DEVBOX_WEB_TERM_FRAME_ANCESTORS"), ",", " ")) {
+		if !isOrigin(o) {
+			return c, fmt.Errorf("invalid origin %q in DEVBOX_WEB_TERM_FRAME_ANCESTORS: https://host[:port]", o)
+		}
+		c.termFrameAncestors = append(c.termFrameAncestors, o)
 	}
 	if c.htpasswd == "" {
 		host, _, err := net.SplitHostPort(c.listen)
@@ -164,3 +173,14 @@ func dialUnix(ctx context.Context, path string) (net.Conn, error) {
 	var d net.Dialer
 	return d.DialContext(ctx, "unix", path)
 }
+
+// isOrigin: a web origin, scheme://host[:port] and nothing else, as a CSP source expression
+// takes it into a header.
+func isOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil &&
+		u.Path == "" && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" &&
+		u.String() == s && originHost.MatchString(u.Host)
+}
+
+var originHost = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)

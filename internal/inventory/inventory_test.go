@@ -29,6 +29,7 @@ aws = { profile = "p", region = "eu-central-1", instance = "i-1", data_volume = 
 [web]
 tls = "proxy"
 compose_override = "web.override.yaml"
+term_frame_ancestors = ["https://chat.example.com", "https://ops.example.com:8443"]
 `), 0o644)
 	c, err := config.Load(p)
 	if err != nil {
@@ -42,6 +43,7 @@ compose_override = "web.override.yaml"
 		"[devboxen_front]\nvps\n",
 		"[devboxen_vm_guests]\n",
 		"devboxen_web_tls=proxy\n",
+		"devboxen_web_term_frame_ancestors=https://chat.example.com,https://ops.example.com:8443\n",
 		"devboxen_web_compose_override=" + filepath.Join(c.Dir, "web.override.yaml") + "\n",
 		`devboxen_web_htpasswd_file="/tmp/x y/htpasswd"`,
 	} {

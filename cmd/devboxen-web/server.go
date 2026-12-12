@@ -31,6 +31,7 @@ var boxServices = map[string]bool{"code": true, "term": true, "screen": true, "w
 
 type server struct {
 	c         config
+	termCSP   string // the terminal's Content-Security-Policy
 	transport *http.Transport
 	proxy     *httputil.ReverseProxy
 	api       *http.Client
@@ -40,12 +41,13 @@ type proxyTarget struct {
 	host    string // upstream key, see dial
 	path    string
 	rawPath string
+	service string // code, term, screen or watch
 }
 
 type targetKey struct{}
 
 func newServer(c config) *server {
-	s := &server{c: c}
+	s := &server{c: c, termCSP: strings.Join(append([]string{"frame-ancestors 'self'"}, c.termFrameAncestors...), " ")}
 	s.transport = &http.Transport{
 		DialContext:         s.dial,
 		MaxIdleConnsPerHost: 16,
@@ -68,6 +70,15 @@ func newServer(c config) *server {
 					pr.Out.Header[h] = v
 				}
 			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			// The terminal's framing is the front's to say, whatever the box (or a remote
+			// host's backend) sent: the interface itself and the configured origins.
+			if t, _ := resp.Request.Context().Value(targetKey{}).(proxyTarget); t.service == "term" {
+				resp.Header.Set("Content-Security-Policy", s.termCSP)
+				resp.Header.Del("X-Frame-Options")
+			}
+			return nil
 		},
 		Transport:     s.transport,
 		FlushInterval: -1,
@@ -159,9 +170,9 @@ func (s *server) handleBox(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad path", http.StatusBadRequest)
 			return
 		}
-		t = proxyTarget{host: "box." + box + "." + service, path: p, rawPath: rest}
+		t = proxyTarget{host: "box." + box + "." + service, path: p, rawPath: rest, service: service}
 	case s.isRemote(host):
-		t = proxyTarget{host: "host." + host, path: r.URL.Path, rawPath: r.URL.RawPath}
+		t = proxyTarget{host: "host." + host, path: r.URL.Path, rawPath: r.URL.RawPath, service: service}
 	default:
 		http.NotFound(w, r)
 		return

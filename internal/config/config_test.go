@@ -27,6 +27,7 @@ aws = { profile = "p", region = "eu-central-1", instance = "i-1" }
 
 [web]
 domain = "devboxen.example.com"
+term_frame_ancestors = ["https://chat.example.com", "https://ops.example.com:8443"]
 
 [secrets]
 identity = "secrets/identity.txt"
@@ -39,6 +40,9 @@ identity = "secrets/identity.txt"
 	}
 	if c.DefaultHost != "vps" || c.Web.Front != "vps" || c.Web.TLS != "auto" {
 		t.Errorf("defaults: %q %q %q", c.DefaultHost, c.Web.Front, c.Web.TLS)
+	}
+	if strings.Join(c.Web.TermFrameAncestors, " ") != "https://chat.example.com https://ops.example.com:8443" {
+		t.Errorf("term_frame_ancestors: %v", c.Web.TermFrameAncestors)
 	}
 	if !c.Hosts["cloud"].OnDemand() || c.Hosts["vps"].OnDemand() {
 		t.Error("on-demand")
@@ -63,6 +67,9 @@ func TestLoadRefuses(t *testing.T) {
 		"unknown key":            "[hosts.a]\nssh = \"root@x\"\nfoo = 1",
 		"bad tls":                "[hosts.a]\nssh = \"root@x\"\n[web]\ntls = \"manual\"",
 		"bad front":              "[hosts.a]\nssh = \"root@x\"\n[web]\nfront = \"b\"",
+		"frame ancestor path":    "[hosts.a]\nssh = \"root@x\"\n[web]\nterm_frame_ancestors = [\"https://c.example/x\"]",
+		"frame ancestor *":       "[hosts.a]\nssh = \"root@x\"\n[web]\nterm_frame_ancestors = [\"*\"]",
+		"frame ancestor ;":       "[hosts.a]\nssh = \"root@x\"\n[web]\nterm_frame_ancestors = [\"https://c.example;x\"]",
 		"aws partial":            "[hosts.a]\nssh = \"root@x\"\naws = { profile = \"p\" }",
 		"bad default":            "default_host = \"b\"\n[hosts.a]\nssh = \"root@x\"",
 		"bad ssh box":            "[hosts.a]\nssh = \"root@x\"\nhost_ssh_boxes = [\"Box2\"]",

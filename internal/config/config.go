@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,6 +66,8 @@ type Web struct {
 	TLS             string `toml:"tls"`              // "auto" (default) or "proxy"
 	ComposeOverride string `toml:"compose_override"` // for "proxy": your proxy's network, labels
 	Image           string `toml:"image"`            // a published devboxen-web image
+	// Origins besides the interface's own that may frame a box's terminal (https://host[:port]).
+	TermFrameAncestors []string `toml:"term_frame_ancestors"`
 }
 
 type Secrets struct {
@@ -187,8 +190,24 @@ func (c *Config) check() error {
 	if !c.Hosts[c.Web.Front].HasContainers() {
 		return fmt.Errorf("web.front %q has containers = false; the browser UI's front runs in Docker", c.Web.Front)
 	}
+	for _, o := range c.Web.TermFrameAncestors {
+		if !isOrigin(o) {
+			return fmt.Errorf("web.term_frame_ancestors: %q is not an origin (https://host[:port])", o)
+		}
+	}
 	return nil
 }
+
+// isOrigin: a web origin, scheme://host[:port] and nothing else, as devboxen-web takes it into
+// the terminal's Content-Security-Policy (it checks the same at its start).
+func isOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil &&
+		u.Path == "" && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" &&
+		u.String() == s && originHost.MatchString(u.Host)
+}
+
+var originHost = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 
 // Rel resolves a path from the config: relative to the config's directory, ~ for home.
 func (c *Config) Rel(p string) string {

@@ -40,6 +40,7 @@ characters, lowercase letters, digits and `-`.
 | `tls` | `auto`: devboxen runs Caddy, which gets a certificate from Let's Encrypt (ports 80 and 443 must be free). `proxy`: you run your own reverse proxy; see [web.md](web.md#tls). |
 | `compose_override` | For `proxy`: a Docker Compose file that connects the interface to your proxy. |
 | `image` | A published devboxen-web image. Default: built on the host. |
+| `term_frame_ancestors` | Origins besides the interface's own that may show a box's terminal in a frame, e.g. `["https://chat.example.com"]`: `https://host[:port]`, nothing else. Default: none ([web.md](web.md#security)). |
 
 ## `[box]`
 

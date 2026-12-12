@@ -54,6 +54,9 @@ func Render(c *config.Config, htpasswd string) string {
 	if c.Web.Image != "" {
 		fmt.Fprintf(&b, "devboxen_web_image=%s\n", c.Web.Image)
 	}
+	if len(c.Web.TermFrameAncestors) > 0 {
+		fmt.Fprintf(&b, "devboxen_web_term_frame_ancestors=%s\n", strings.Join(c.Web.TermFrameAncestors, ","))
+	}
 	if c.Box.Image != "" {
 		fmt.Fprintf(&b, "devboxen_box_image=%s\n", c.Box.Image)
 	}

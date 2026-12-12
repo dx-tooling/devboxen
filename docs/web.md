@@ -131,6 +131,14 @@ A login here is a shell in every box (and, with the box's sudo, root there), so:
   them out (`stripCredentials`), since what runs in a box could listen on its sockets.
 - WebSockets and non-GET requests from another origin are refused (the browser would send
   the stored credentials along); ttyd and code-server check the origin too.
+- Framing: the interface's pages may only be framed by the interface itself
+  (`frame-ancestors 'self'`). A box's terminal answers with the front's
+  `Content-Security-Policy: frame-ancestors 'self'` plus the origins in `[web]`
+  `term_frame_ancestors`, whatever the box or a remote host's backend sent, and without
+  `X-Frame-Options`. Such an origin can show the terminal to someone signed in to the
+  interface in the same browser; the session cookie is `SameSite=Lax`, so only a page on the
+  same site (same registrable domain) gets a signed-in terminal. The other services keep
+  what they send themselves.
 - Nothing of a box is on a network: the front and the backend reach the box sockets through
   a read-only mount, refuse a symlink in place of a socket, and have no Docker socket; root
   in their container keeps only `CAP_DAC_OVERRIDE` (to connect to `dev`'s sockets).

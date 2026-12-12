@@ -41,6 +41,11 @@ func echo(name string) http.Handler {
 
 func testServer(t *testing.T, self string, remotes ...string) (*httptest.Server, string) {
 	t.Helper()
+	return testServerWith(t, self, func(c *config) { c.remotes = remotes })
+}
+
+func testServerWith(t *testing.T, self string, set func(*config)) (*httptest.Server, string) {
+	t.Helper()
 	// Unix socket paths are short (104 bytes on macOS): keep the temp dir short.
 	webDir, err := os.MkdirTemp("/tmp", "dbw")
 	if err != nil {
@@ -49,7 +54,8 @@ func testServer(t *testing.T, self string, remotes ...string) (*httptest.Server,
 	t.Cleanup(func() { os.RemoveAll(webDir) })
 	boxes := filepath.Join(webDir, "settings") // devbox-admin's <box>.env files
 	os.MkdirAll(boxes, 0o755)
-	c := config{self: self, listen: "127.0.0.1:0", webDir: webDir, boxesDir: boxes, remotes: remotes}
+	c := config{self: self, listen: "127.0.0.1:0", webDir: webDir, boxesDir: boxes}
+	set(&c)
 	ts := httptest.NewServer(sameOrigin(newServer(c).routes()))
 	t.Cleanup(ts.Close)
 	return ts, webDir
@@ -347,5 +353,76 @@ func TestHostsSayWhichBoxHasItsBrowserOff(t *testing.T) {
 	}
 	if _, set := b[1]["browser"]; b[1]["name"] != "main" || set {
 		t.Fatalf("a box without the setting: got %v", b[1])
+	}
+}
+
+// The terminal's document says who may frame it: the interface itself and the configured
+// origins (DEVBOX_WEB_TERM_FRAME_ANCESTORS). The front's policy replaces whatever the
+// upstream sent, a remote host's backend included; the other services keep their own.
+func TestTerminalMayBeFramedByTheConfiguredOrigins(t *testing.T) {
+	framed := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+			w.Header().Set("X-Frame-Options", "DENY")
+			io.WriteString(w, name)
+		})
+	}
+	headers := func(t *testing.T, url string) http.Header {
+		t.Helper()
+		resp, err := http.Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d", url, resp.StatusCode)
+		}
+		return resp.Header
+	}
+
+	ts, web := testServerWith(t, "alpha", func(c *config) {
+		c.remotes = []string{"cloud"}
+		c.termFrameAncestors = []string{"https://chat.example", "https://ops.example:8443"}
+	})
+	serveUnix(t, filepath.Join(web, "boxes", "main", "term.sock"), framed("term"))
+	serveUnix(t, filepath.Join(web, "boxes", "main", "code.sock"), framed("code"))
+	serveUnix(t, filepath.Join(web, "hosts", "cloud.sock"), framed("cloud"))
+	want := "frame-ancestors 'self' https://chat.example https://ops.example:8443"
+	for _, p := range []string{"/h/alpha/b/main/term/?arg=lpda", "/h/alpha/b/main/term/token", "/h/cloud/b/main/term/?arg=lpda"} {
+		h := headers(t, ts.URL+p)
+		if got := h.Values("Content-Security-Policy"); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: Content-Security-Policy %q", p, got)
+		}
+		if got := h.Get("X-Frame-Options"); got != "" {
+			t.Errorf("%s: X-Frame-Options %q", p, got)
+		}
+	}
+	if got := headers(t, ts.URL+"/h/alpha/b/main/code/").Get("X-Frame-Options"); got != "DENY" {
+		t.Errorf("code: X-Frame-Options %q", got)
+	}
+
+	ts, web = testServer(t, "alpha")
+	serveUnix(t, filepath.Join(web, "boxes", "main", "term.sock"), echo("term"))
+	if got := headers(t, ts.URL+"/h/alpha/b/main/term/").Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+		t.Errorf("without origins: Content-Security-Policy %q", got)
+	}
+}
+
+func TestConfigReadsTheTerminalsFrameAncestors(t *testing.T) {
+	t.Setenv("DEVBOX_WEB_HOST", "alpha")
+	t.Setenv("DEVBOX_WEB_TERM_FRAME_ANCESTORS", "https://chat.example, https://ops.example:8443")
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.termFrameAncestors, " ") != "https://chat.example https://ops.example:8443" {
+		t.Fatalf("got %q", c.termFrameAncestors)
+	}
+	for _, bad := range []string{"*", "chat.example", "https://chat.example/x", "https://chat.example?x", "https://u@chat.example",
+		"javascript:alert(1)", "https://chat.example;script-src", "'self'", "ftp://chat.example", "https://"} {
+		t.Setenv("DEVBOX_WEB_TERM_FRAME_ANCESTORS", bad)
+		if _, err := loadConfig(); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }
